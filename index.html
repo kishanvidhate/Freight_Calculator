@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Freight Calculator — India</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Simple focus ring for accessibility */
+    .focus-ring:focus { outline: 2px solid #3b82f6; outline-offset: 2px; }
+  </style>
+</head>
+<body class="bg-slate-50 min-h-screen">
+  <div class="max-w-3xl mx-auto p-6">
+    <header class="mb-6">
+      <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">Freight Calculator — India</h1>
+      <p class="text-slate-600 mt-2">Distance is computed with Google Maps. Pricing slabs (per km): <span class="font-medium">0–300 km → ₹8</span>, <span class="font-medium">301–700 km → ₹7</span>, <span class="font-medium">701–3000 km → ₹5</span>.</p>
+      <p class="text-slate-500 text-sm mt-1">Note: Current formula is <span class="font-mono">Total = Distance × Per‑km rate</span>. Material weight is collected for your records and does not change the price (can be enabled if you want).</p>
+    </header>
+
+    <!-- Card -->
+    <div class="bg-white rounded-2xl shadow p-5 space-y-4">
+      <div class="grid md:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700">Pickup location</label>
+          <input id="pickup" type="text" placeholder="e.g., Pune, Maharashtra" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 focus-ring" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700">Delivery location</label>
+          <input id="delivery" type="text" placeholder="e.g., Ahmedabad, Gujarat" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 focus-ring" />
+        </div>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700">Material weight (Metric Tons)</label>
+          <input id="weight" type="number" min="0" step="0.01" placeholder="e.g., 12" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 focus-ring" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700">Distance (km)</label>
+          <input id="distance" type="text" readonly class="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 p-3 text-slate-700" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <button id="calc" class="rounded-2xl px-5 py-3 bg-black text-white font-medium shadow hover:opacity-90 focus-ring">Calculate</button>
+        <button id="reset" class="rounded-2xl px-4 py-3 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus-ring">Reset</button>
+        <div id="status" class="text-sm text-slate-600"></div>
+      </div>
+
+      <div class="grid md:grid-cols-3 gap-4 pt-2">
+        <div class="bg-slate-50 rounded-xl p-4">
+          <div class="text-xs text-slate-500">Rate slab</div>
+          <div id="slab" class="text-lg font-semibold">—</div>
+        </div>
+        <div class="bg-slate-50 rounded-xl p-4">
+          <div class="text-xs text-slate-500">Per‑km rate</div>
+          <div id="rate" class="text-lg font-semibold">—</div>
+        </div>
+        <div class="bg-slate-50 rounded-xl p-4">
+          <div class="text-xs text-slate-500">Estimated freight</div>
+          <div id="total" class="text-xl font-bold">—</div>
+        </div>
+      </div>
+
+      <details class="pt-2 text-sm text-slate-600">
+        <summary class="cursor-pointer font-medium">How distance is calculated</summary>
+        <p class="mt-2">We use Google Maps Distance Matrix to compute road distance between the two locations. Enter city names, PIN codes, or full addresses for better accuracy. You must add your own API key to enable this (see below).</p>
+      </details>
+    </div>
+
+    <!-- Setup help -->
+    <section class="mt-6 bg-white rounded-2xl shadow p-5">
+      <h2 class="text-lg font-semibold">Setup: add your Google Maps API key</h2>
+      <ol class="list-decimal ml-5 mt-2 space-y-1 text-slate-700">
+        <li>Get a Google Maps JavaScript API key (enable <span class="font-mono">Maps JavaScript API</span> and <span class="font-mono">Places API</span> in Google Cloud).</li>
+        <li>Replace <span class="font-mono">YOUR_GOOGLE_MAPS_API_KEY</span> in the script tag below.</li>
+        <li>Open this HTML file in a browser. Start typing pickup & delivery; choose the suggested places.</li>
+      </ol>
+      <p class="text-sm text-slate-500 mt-2">Optional: If you want pricing to multiply by weight (₹/km/ton), we can enable that logic.</p>
+    </section>
+  </div>
+
+  <!-- App logic -->
+  <script>
+    const byId = (id) => document.getElementById(id);
+    const fmtINR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+
+    let pickupPlace = null;
+    let deliveryPlace = null;
+
+    function chooseRate(distanceKm) {
+      if (distanceKm <= 0 || !isFinite(distanceKm)) return { slab: '—', rate: 0 };
+      if (distanceKm <= 300) return { slab: '0–300 km', rate: 8 };
+      if (distanceKm <= 700) return { slab: '301–700 km', rate: 7 };
+      if (distanceKm <= 3000) return { slab: '701–3000 km', rate: 5 };
+      return { slab: '> 3000 km (out of range)', rate: 5 };
+    }
+
+    function updateOutputs(distanceKm) {
+      const { slab, rate } = chooseRate(distanceKm);
+      byId('slab').textContent = slab;
+      byId('rate').textContent = rate ? fmtINR.format(rate) + ' / km' : '—';
+      const total = Math.round(distanceKm * rate);
+      byId('total').textContent = rate ? fmtINR.format(total) : '—';
+    }
+
+    function computeDistance() {
+      const pickup = byId('pickup').value.trim();
+      const delivery = byId('delivery').value.trim();
+      const status = byId('status');
+
+      if (!pickup || !delivery) {
+        status.textContent = 'Enter both pickup and delivery.';
+        return;
+      }
+      if (!window.google || !window.google.maps) {
+        status.textContent = 'Google Maps not loaded. Add your API key (see Setup section).';
+        return;
+      }
+
+      status.textContent = 'Calculating distance…';
+
+      const service = new google.maps.DistanceMatrixService();
+      service.getDistanceMatrix({
+        origins: [pickup],
+        destinations: [delivery],
+        travelMode: google.maps.TravelMode.DRIVING,
+        unitSystem: google.maps.UnitSystem.METRIC,
+        region: 'IN',
+      }, (response, err) => {
+        if (err) {
+          status.textContent = 'Error: ' + err;
+          return;
+        }
+        try {
+          const row = response.rows[0];
+          const element = row.elements[0];
+          if (element.status !== 'OK') {
+            status.textContent = 'Unable to compute distance (' + element.status + '). Refine the addresses.';
+            return;
+          }
+          const meters = element.distance.value; // meters
+          const km = meters / 1000;
+          byId('distance').value = km.toFixed(1);
+          updateOutputs(km);
+          status.textContent = 'Distance computed via Google Maps.';
+        } catch (e) {
+          status.textContent = 'Unexpected error while parsing distance.';
+        }
+      });
+    }
+
+    function initAutocomplete() {
+      if (!window.google || !google.maps || !google.maps.places) return;
+      const acPickup = new google.maps.places.Autocomplete(byId('pickup'), { componentRestrictions: { country: 'in' } });
+      acPickup.addListener('place_changed', () => { pickupPlace = acPickup.getPlace(); });
+      const acDelivery = new google.maps.places.Autocomplete(byId('delivery'), { componentRestrictions: { country: 'in' } });
+      acDelivery.addListener('place_changed', () => { deliveryPlace = acDelivery.getPlace(); });
+    }
+
+    // Handlers
+    byId('calc').addEventListener('click', computeDistance);
+    byId('reset').addEventListener('click', () => {
+      byId('pickup').value = '';
+      byId('delivery').value = '';
+      byId('weight').value = '';
+      byId('distance').value = '';
+      byId('slab').textContent = '—';
+      byId('rate').textContent = '—';
+      byId('total').textContent = '—';
+      byId('status').textContent = '';
+    });
+
+    // Expose init for Google Maps callback
+    window.__initMaps = () => {
+      initAutocomplete();
+    };
+  </script>
+
+  <!-- Replace YOUR_GOOGLE_MAPS_API_KEY below -->
+  <script async defer src="https://maps.googleapis.com/maps/api/js?key=YOUR_GOOGLE_MAPS_API_KEY&libraries=places&callback=__initMaps"></script>
+</body>
+</html>
